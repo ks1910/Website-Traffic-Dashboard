@@ -1,0 +1,397 @@
+// ============================================================
+//  WEBSITE TRAFFIC ANALYSIS – Power BI DAX Measures
+//  Author  : Kriti Singh
+//  Dataset : Google Analytics Sample Dataset
+//  Tool    : Microsoft Power BI Desktop
+// ============================================================
+//
+//  HOW TO USE:
+//  1. Import your dataset into Power BI (CSV / GA export / BigQuery)
+//  2. Open Model view and verify relationships
+//  3. Create a new Measure in each relevant table
+//  4. Paste the DAX formulas below
+//  5. Use measures in your visuals
+//
+//  EXPECTED COLUMNS IN YOUR DATA:
+//  - Date, Channel (traffic source), Country, City, Device
+//  - Sessions, Users, New_Users, Pageviews, Bounces
+//  - Session_Duration_Sec, Pages_Per_Session, Conversions
+//  - Revenue (if e-commerce enabled)
+// ============================================================
+
+
+// ============================================================
+// SECTION 1: CORE TRAFFIC KPIs
+// ============================================================
+
+// 1.1 Total Sessions
+Total Sessions = 
+SUM('GA_Data'[Sessions])
+
+// 1.2 Total Users
+Total Users = 
+SUM('GA_Data'[Users])
+
+// 1.3 New Users
+New Users = 
+SUM('GA_Data'[New_Users])
+
+// 1.4 Returning Users
+Returning Users = 
+[Total Users] - [New Users]
+
+// 1.5 Total Pageviews
+Total Pageviews = 
+SUM('GA_Data'[Pageviews])
+
+// 1.6 Pages Per Session
+Avg Pages Per Session = 
+DIVIDE(
+    SUM('GA_Data'[Pageviews]),
+    SUM('GA_Data'[Sessions]),
+    0
+)
+
+// 1.7 Average Session Duration (seconds → mm:ss format)
+Avg Session Duration (sec) = 
+DIVIDE(
+    SUM('GA_Data'[Session_Duration_Sec]),
+    SUM('GA_Data'[Sessions]),
+    0
+)
+
+// Formatted as minutes:seconds string
+Avg Session Duration (mm:ss) = 
+VAR TotalSec = [Avg Session Duration (sec)]
+VAR Mins = INT(TotalSec / 60)
+VAR Secs = MOD(INT(TotalSec), 60)
+RETURN
+    FORMAT(Mins, "0") & "m " & FORMAT(Secs, "00") & "s"
+
+
+// ============================================================
+// SECTION 2: ENGAGEMENT METRICS
+// ============================================================
+
+// 2.1 Bounce Rate
+Bounce Rate % = 
+DIVIDE(
+    SUM('GA_Data'[Bounces]),
+    SUM('GA_Data'[Sessions]),
+    0
+) * 100
+
+// 2.2 Bounce Rate Formatted
+Bounce Rate Label = 
+FORMAT([Bounce Rate %], "0.00") & "%"
+
+// 2.3 Engagement Rate (inverse of bounce)
+Engagement Rate % = 
+100 - [Bounce Rate %]
+
+// 2.4 New User Rate
+New User Rate % = 
+DIVIDE([New Users], [Total Users], 0) * 100
+
+// 2.5 Session to Pageview Ratio
+Session to Pageview Ratio = 
+DIVIDE([Total Pageviews], [Total Sessions], 0)
+
+
+// ============================================================
+// SECTION 3: TRAFFIC SOURCE ANALYSIS
+// ============================================================
+
+// 3.1 Sessions by Channel (used in Stacked Bar)
+Sessions by Channel = 
+CALCULATE(
+    SUM('GA_Data'[Sessions]),
+    ALLEXCEPT('GA_Data', 'GA_Data'[Channel])
+)
+
+// 3.2 Top Traffic Channel
+Top Channel = 
+CALCULATE(
+    FIRSTNONBLANK('GA_Data'[Channel], 1),
+    TOPN(1,
+        SUMMARIZE('GA_Data', 'GA_Data'[Channel], "S", SUM('GA_Data'[Sessions])),
+        [S], DESC
+    )
+)
+
+// 3.3 Organic Search % of Total
+Organic Search % = 
+DIVIDE(
+    CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Channel] = "Organic Search"),
+    SUM('GA_Data'[Sessions]),
+    0
+) * 100
+
+// 3.4 Paid vs Organic Sessions
+Paid Sessions = 
+CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Channel] = "Paid Search")
+
+Organic Sessions = 
+CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Channel] = "Organic Search")
+
+// 3.5 Direct Traffic Sessions
+Direct Sessions = 
+CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Channel] = "Direct")
+
+// 3.6 Social Traffic Sessions
+Social Sessions = 
+CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Channel] = "Social")
+
+// 3.7 Referral Sessions
+Referral Sessions = 
+CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Channel] = "Referral")
+
+
+// ============================================================
+// SECTION 4: TIME INTELLIGENCE
+// ============================================================
+
+// 4.1 Sessions - Previous Month
+Sessions Previous Month = 
+CALCULATE(
+    [Total Sessions],
+    PREVIOUSMONTH('Calendar'[Date])
+)
+
+// 4.2 Month-over-Month Session Growth
+MoM Session Growth % = 
+VAR CurrentMonth = [Total Sessions]
+VAR PrevMonth    = [Sessions Previous Month]
+RETURN
+    DIVIDE(CurrentMonth - PrevMonth, PrevMonth, 0) * 100
+
+// 4.3 MoM Growth Label with arrow
+MoM Growth Label = 
+VAR Growth = [MoM Session Growth %]
+RETURN
+    IF(Growth >= 0,
+        "▲ " & FORMAT(Growth, "0.0") & "%",
+        "▼ " & FORMAT(ABS(Growth), "0.0") & "%"
+    )
+
+// 4.4 Sessions - Same Period Last Year (YoY)
+Sessions SPLY = 
+CALCULATE(
+    [Total Sessions],
+    SAMEPERIODLASTYEAR('Calendar'[Date])
+)
+
+// 4.5 Year-over-Year Growth %
+YoY Session Growth % = 
+DIVIDE(
+    [Total Sessions] - [Sessions SPLY],
+    [Sessions SPLY],
+    0
+) * 100
+
+// 4.6 Rolling 30-day Sessions
+Rolling 30D Sessions = 
+CALCULATE(
+    [Total Sessions],
+    DATESINPERIOD('Calendar'[Date], LASTDATE('Calendar'[Date]), -30, DAY)
+)
+
+// 4.7 Rolling 7-day Sessions
+Rolling 7D Sessions = 
+CALCULATE(
+    [Total Sessions],
+    DATESINPERIOD('Calendar'[Date], LASTDATE('Calendar'[Date]), -7, DAY)
+)
+
+// 4.8 Cumulative Sessions (Year-to-Date)
+YTD Sessions = 
+TOTALYTD([Total Sessions], 'Calendar'[Date])
+
+// 4.9 Sessions Running Total
+Sessions Running Total = 
+CALCULATE(
+    [Total Sessions],
+    FILTER(
+        ALLSELECTED('Calendar'[Date]),
+        'Calendar'[Date] <= MAX('Calendar'[Date])
+    )
+)
+
+
+// ============================================================
+// SECTION 5: DEVICE & DEMOGRAPHIC ANALYSIS
+// ============================================================
+
+// 5.1 Mobile Sessions %
+Mobile Sessions % = 
+DIVIDE(
+    CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Device] = "mobile"),
+    SUM('GA_Data'[Sessions]),
+    0
+) * 100
+
+// 5.2 Desktop Sessions %
+Desktop Sessions % = 
+DIVIDE(
+    CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Device] = "desktop"),
+    SUM('GA_Data'[Sessions]),
+    0
+) * 100
+
+// 5.3 Tablet Sessions %
+Tablet Sessions % = 
+DIVIDE(
+    CALCULATE(SUM('GA_Data'[Sessions]), 'GA_Data'[Device] = "tablet"),
+    SUM('GA_Data'[Sessions]),
+    0
+) * 100
+
+// 5.4 Top Country by Sessions
+Top Country = 
+CALCULATE(
+    FIRSTNONBLANK('GA_Data'[Country], 1),
+    TOPN(1,
+        SUMMARIZE('GA_Data', 'GA_Data'[Country], "S", SUM('GA_Data'[Sessions])),
+        [S], DESC
+    )
+)
+
+// 5.5 Sessions from Top 5 Countries
+Top 5 Country Sessions = 
+CALCULATE(
+    SUM('GA_Data'[Sessions]),
+    TOPN(5,
+        SUMMARIZE(ALL('GA_Data'), 'GA_Data'[Country], "S", SUM('GA_Data'[Sessions])),
+        [S], DESC
+    )
+)
+
+
+// ============================================================
+// SECTION 6: CONVERSION & GOAL METRICS
+// ============================================================
+
+// 6.1 Total Conversions
+Total Conversions = 
+SUM('GA_Data'[Conversions])
+
+// 6.2 Conversion Rate
+Conversion Rate % = 
+DIVIDE([Total Conversions], [Total Sessions], 0) * 100
+
+// 6.3 Conversion Rate Label
+Conversion Rate Label = 
+FORMAT([Conversion Rate %], "0.00") & "%"
+
+// 6.4 Revenue (if e-commerce)
+Total Revenue = 
+SUM('GA_Data'[Revenue])
+
+// 6.5 Revenue Per Session
+Revenue Per Session = 
+DIVIDE([Total Revenue], [Total Sessions], 0)
+
+// 6.6 Cost Per Conversion (if ad spend data available)
+Cost Per Conversion = 
+DIVIDE(
+    SUM('GA_Data'[Ad_Spend]),
+    [Total Conversions],
+    0
+)
+
+// 6.7 Conversion Rate by Channel (used in matrix)
+Conversion Rate by Channel = 
+DIVIDE(
+    CALCULATE(SUM('GA_Data'[Conversions])),
+    CALCULATE(SUM('GA_Data'[Sessions])),
+    0
+) * 100
+
+
+// ============================================================
+// SECTION 7: CALENDAR TABLE (Create this first!)
+// ============================================================
+
+// Run this in Power Query / DAX to create a Date table:
+
+Calendar = 
+ADDCOLUMNS(
+    CALENDAR(
+        DATE(2023, 1, 1),
+        DATE(2024, 12, 31)
+    ),
+    "Year",         YEAR([Date]),
+    "Month Number", MONTH([Date]),
+    "Month Name",   FORMAT([Date], "MMMM"),
+    "Month Short",  FORMAT([Date], "MMM"),
+    "Quarter",      "Q" & FORMAT(CEILING(MONTH([Date]) / 3, 1), "0"),
+    "Week Number",  WEEKNUM([Date]),
+    "Day Name",     FORMAT([Date], "dddd"),
+    "Day Short",    FORMAT([Date], "ddd"),
+    "Is Weekend",   IF(WEEKDAY([Date], 2) >= 6, TRUE(), FALSE())
+)
+
+
+// ============================================================
+// SECTION 8: CONDITIONAL FORMATTING MEASURES
+// ============================================================
+
+// 8.1 Bounce Rate Color (for KPI card conditional formatting)
+Bounce Rate Color = 
+IF([Bounce Rate %] > 70, "#C0392B",        // Red – high bounce
+   IF([Bounce Rate %] > 50, "#E67E22",     // Orange – moderate
+      "#27AE60"))                           // Green – good
+
+// 8.2 MoM Growth Color
+MoM Growth Color = 
+IF([MoM Session Growth %] >= 0, "#27AE60", "#C0392B")
+
+// 8.3 Session Duration Rating
+Session Duration Rating = 
+VAR AvgSec = [Avg Session Duration (sec)]
+RETURN
+    SWITCH(TRUE(),
+        AvgSec >= 180, "Excellent (3m+)",
+        AvgSec >= 90,  "Good (1.5–3m)",
+        AvgSec >= 30,  "Average (30s–1.5m)",
+        "Poor (<30s)"
+    )
+
+
+// ============================================================
+// DASHBOARD LAYOUT GUIDE
+// ============================================================
+//
+//  PAGE 1: EXECUTIVE OVERVIEW
+//  ┌─────────────────────────────────────────────────────┐
+//  │  KPI Cards: Sessions | Users | Bounce Rate | Conv % │
+//  │  Line Chart: Sessions & Users over time (monthly)   │
+//  │  Donut: Traffic Source breakdown                    │
+//  │  Bar: Top 10 Countries by Sessions                  │
+//  └─────────────────────────────────────────────────────┘
+//
+//  PAGE 2: TRAFFIC SOURCES
+//  ┌─────────────────────────────────────────────────────┐
+//  │  Stacked Bar: Channel × Month                       │
+//  │  Matrix: Channel vs (Sessions, Bounce %, Conv %)    │
+//  │  Waterfall: MoM session change by channel           │
+//  │  Slicer: Date Range, Country, Device                │
+//  └─────────────────────────────────────────────────────┘
+//
+//  PAGE 3: USER DEMOGRAPHICS
+//  ┌─────────────────────────────────────────────────────┐
+//  │  Map: Sessions by Country (bubble map)              │
+//  │  Donut: Device split (Mobile / Desktop / Tablet)    │
+//  │  Bar: New vs Returning Users by month               │
+//  │  Table: Top 15 Cities with Sessions & Bounce Rate   │
+//  └─────────────────────────────────────────────────────┘
+//
+//  PAGE 4: ENGAGEMENT & CONVERSIONS
+//  ┌─────────────────────────────────────────────────────┐
+//  │  Gauge: Overall Conversion Rate                     │
+//  │  Line: Rolling 30D Sessions + Conversions           │
+//  │  Scatter: Session Duration vs Bounce Rate           │
+//  │  Bar: Conversion Rate by Channel                    │
+//  └─────────────────────────────────────────────────────┘
+//
+// ============================================================
